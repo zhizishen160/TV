@@ -1,0 +1,29 @@
+name: OpenMovie Build Auto Retry
+
+on:
+  workflow_run:
+    workflows:
+      - OpenMovie Android Build
+    types:
+      - completed
+    branches:
+      - fongmi
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry-failed-build:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 2 }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retry failed build once
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          echo "Build failed on attempt ${{ github.event.workflow_run.run_attempt }}."
+          echo "Retrying only failed jobs once; no infinite retry loop."
+          gh api --method POST "repos/$REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
