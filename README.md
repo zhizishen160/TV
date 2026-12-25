@@ -1,3 +1,11 @@
+# OpenMovie
+
+OpenMovie is a community-maintained derivative of [FongMi/TV](https://github.com/FongMi/TV), adapted for the OpenMovie project.
+
+This project retains the upstream GPL-3.0 license and notices. Source changes are published in this repository.
+
+---
+
 # 影視TV
 
 Android TV、手機、平板都能用，支援本地檔案與網址播放。
