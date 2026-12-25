@@ -1,0 +1,83 @@
+name: OpenMovie Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fongmi
+    paths:
+      - 'app/**'
+      - 'catvod/**'
+      - 'gradle/**'
+      - '*.gradle'
+      - '*.gradle.kts'
+      - 'gradlew'
+      - '.github/workflows/android-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openmovie-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build mobile and TV APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Python for Spider runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+
+      - name: Prepare temporary CI signing key
+        shell: bash
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/openmovie-ci.keystore" \
+            -storepass android \
+            -keypass android \
+            -alias openmovie-ci \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=OpenMovie CI"
+          cat > local.properties <<EOF
+          sdk.dir=$ANDROID_HOME
+          storeFile=$RUNNER_TEMP/openmovie-ci.keystore
+          keyAlias=openmovie-ci
+          storePassword=android
+          EOF
+
+      - name: Build Android APKs
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleMobileDebug :app:assembleLeanbackDebug \
+            --no-daemon --stacktrace --max-workers=2
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenMovie-1.0.0-Android-APKs
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f local.properties "$RUNNER_TEMP/openmovie-ci.keystore"
