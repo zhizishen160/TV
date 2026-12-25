@@ -48,19 +48,20 @@ if readme.exists():
     content = re.sub(r"^# WebHomeTV\s*$", "# OpenMovie", content, count=1, flags=re.MULTILINE)
     readme.write_text(content, encoding="utf-8")
 
-# Make subscription imports resilient to a broken optional Spider JAR or malformed site entry.
-# The source JSON must remain usable even when one plugin cannot be downloaded/loaded.
+# Harden TVBox subscription import: isolate malformed sites and optional Spider JAR failures.
 vod_config = root / "app/src/main/java/com/fongmi/android/tv/api/config/VodConfig.java"
 vod_text = vod_config.read_text(encoding="utf-8")
-old_init_site = """    private void initSite(Config config, JsonObject object) {
+old_block = """    private void initSite(Config config, JsonObject object) {
         String spider = Json.safeString(object, "spider");
         BaseLoader.get().parseJar(spider, true);
         setSites(Json.safeListElement(object, "sites").stream().map(e -> Site.objectFrom(e, spider)).distinct().collect(Collectors.toCollection(ArrayList::new)));
         Map<String, Site> items = Site.findAll().stream().collect(Collectors.toMap(Site::getKey, Function.identity()));
         getSites().forEach(site -> site.sync(items.get(site.getKey())));
-        setHome(config, getSites().isEmpty() ? new Site() : getSites().stream().filter(item -> item.getKey().equals(config.getHome())).findFirst().orElse(getSites().get(0)), false);
+        CustomCspSetting.Result custom = CustomCspSetting.inject(getSites());
+        Site home = !custom.home().isEmpty() ? custom.home() : getSites().stream().filter(item -> item.getKey().equals(config.getHome())).findFirst().orElse(getSites().isEmpty() ? new Site() : getSites().get(0));
+        setHome(config, home, false);
     }"""
-new_init_site = """    private void initSite(Config config, JsonObject object) {
+new_block = """    private void initSite(Config config, JsonObject object) {
         String spider = Json.safeString(object, "spider");
         List<Site> parsed = new ArrayList<>();
         for (com.google.gson.JsonElement element : Json.safeListElement(object, "sites")) {
@@ -68,23 +69,23 @@ new_init_site = """    private void initSite(Config config, JsonObject object) {
                 Site site = Site.objectFrom(element, spider);
                 if (site != null && !site.isEmpty() && !TextUtils.isEmpty(site.getApi())) parsed.add(site);
             } catch (RuntimeException error) {
-                error.printStackTrace();
+                SpiderDebug.log(TAG, "Skip malformed site: %s", error.getMessage());
             }
         }
         setSites(parsed.stream().distinct().collect(Collectors.toCollection(ArrayList::new)));
-        // A remote Spider JAR is optional at import time. A bad URL, checksum, download,
-        // or incompatible DEX must not crash the whole subscription import.
         try {
             BaseLoader.get().parseJar(spider, true);
         } catch (RuntimeException error) {
-            error.printStackTrace();
+            SpiderDebug.log(TAG, "Spider JAR unavailable during import: %s", error.getMessage());
         }
         Map<String, Site> items = Site.findAll().stream().collect(Collectors.toMap(Site::getKey, Function.identity(), (first, ignored) -> first));
         getSites().forEach(site -> site.sync(items.get(site.getKey())));
-        setHome(config, getSites().isEmpty() ? new Site() : getSites().stream().filter(item -> item.getKey().equals(config.getHome())).findFirst().orElse(getSites().get(0)), false);
+        CustomCspSetting.Result custom = CustomCspSetting.inject(getSites());
+        Site home = !custom.home().isEmpty() ? custom.home() : getSites().stream().filter(item -> item.getKey().equals(config.getHome())).findFirst().orElse(getSites().isEmpty() ? new Site() : getSites().get(0));
+        setHome(config, home, false);
     }"""
-if (!vod_text.includes(old_init_site)) throw new Error("Could not find exact VodConfig.initSite source block; no files changed.");
-vod_text = vod_text.replace(old_init_site, new_init_site);
-vod_config.write_text(vod_text, encoding="utf-8");
-
-print(f"OpenMovie branding + resilient subscription import patch applied; app_name resources={updated}")
+if old_block not in vod_text:
+    raise SystemExit("Could not locate initSite block; aborting.")
+vod_text = vod_text.replace(old_block, new_block, 1)
+vod_config.write_text(vod_text, encoding="utf-8")
+print(f"OpenMovie branding and resilient subscription import patch applied; app_name resources={updated}")
