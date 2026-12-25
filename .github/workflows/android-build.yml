@@ -65,7 +65,9 @@ jobs:
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
           "$SDKMANAGER" "platform-tools" "platforms;android-28" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
           curl -fsSL -o "$RUNNER_TEMP/platform-37.zip" https://dl.google.com/android/repository/platform-37.0_r01.zip
           rm -rf "$RUNNER_TEMP/platform-37" "$ANDROID_HOME/platforms/android-37"
